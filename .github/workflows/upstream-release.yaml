@@ -14,8 +14,9 @@ name: Upstream Release PR
 
 on:
   schedule:
-    # Weekly, Monday 00:23 UTC (09:23 JST)
-    - cron: "23 0 * * 1"
+    # Monthly, on the 1st at 00:23 UTC (09:23 JST). Off the hour on purpose: GitHub may delay
+    # or drop scheduled runs at the start of every hour, when load is high.
+    - cron: "23 0 1 * *"
   workflow_dispatch:
     inputs:
       tag:
