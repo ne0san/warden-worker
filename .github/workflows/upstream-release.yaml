@@ -3,11 +3,14 @@ name: Upstream Release PR
 # Opens a pull request when upstream publishes a new release tag (vX.Y.Z).
 # Nothing reaches `main` until that pull request is merged by hand.
 #
-# Required secret:
-#   UPSTREAM_SYNC_TOKEN  Fine-grained personal access token limited to this repository, with
-#                        Contents, Pull requests and Workflows set to "Read and write".
-#                        The default GITHUB_TOKEN cannot push commits that change
-#                        .github/workflows/, which upstream releases often do.
+# The branch is pushed with a personal access token, because GITHUB_TOKEN cannot push commits
+# that change .github/workflows/, which upstream releases often do. The pull request is opened
+# with GITHUB_TOKEN, because GitHub does not let an author review their own pull request.
+#
+# Required setup:
+#   - Secret UPSTREAM_SYNC_TOKEN: fine-grained personal access token limited to this repository,
+#     with Contents and Workflows set to "Read and write".
+#   - Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
 
 on:
   schedule:
@@ -22,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: upstream-release
@@ -33,12 +37,15 @@ jobs:
     env:
       UPSTREAM: qaz741wsd856/warden-worker
       BASE_BRANCH: ${{ github.event.repository.default_branch }}
-      GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+      REVIEWER: ${{ github.repository_owner }}
+      GH_TOKEN: ${{ github.token }}
 
     steps:
       - name: Check token
+        env:
+          SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
+          if [ -z "$SYNC_TOKEN" ]; then
             echo "::error::Secret UPSTREAM_SYNC_TOKEN is not set"
             exit 1
           fi
@@ -119,5 +126,9 @@ jobs:
           # The branch is the upstream commit itself; GitHub reports any conflict on the PR.
           git push --force origin "${COMMIT}:refs/heads/${BRANCH}"
           # --repo is required: in a fork, gh would otherwise target the upstream repository.
-          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$BRANCH" \
-            --title "chore: merge upstream ${TAG}" --body-file "$BODY"
+          PR_URL="$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$BRANCH" \
+            --title "chore: merge upstream ${TAG}" --body-file "$BODY")"
+          echo "Opened ${PR_URL}"
+          gh api --silent -X POST \
+            "repos/${GITHUB_REPOSITORY}/pulls/${PR_URL##*/}/requested_reviewers" \
+            -f "reviewers[]=${REVIEWER}"
