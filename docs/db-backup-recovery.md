@@ -134,9 +134,6 @@ gunzip backup.sql.gz
 
     Note the `database_id` in the output. You will need it in step 6.
 
-    > [!NOTE]
-    > The backup contains plain `CREATE TABLE` statements, so importing it into a database that already has the tables fails with `table users already exists`. Deleting the rows with `DELETE FROM` does not help, because the tables remain.
-
 5. **Import the backup into the new database:**
 
     ```bash
