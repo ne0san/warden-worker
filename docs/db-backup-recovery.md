@@ -125,46 +125,45 @@ gunzip backup.sql.gz
     gunzip backup.sql.gz
     ```
 
-4. **Restore to Cloudflare D1:**
-
-    First, find your database name using wrangler:
+4. **Create a new, empty D1 database:**
 
     ```bash
-    wrangler d1 list
+    # Use a name that is not taken yet (run `wrangler d1 list` to check)
+    wrangler d1 create NEW_DATABASE_NAME
     ```
 
-    This will show a table with your databases. Look for the `name` column (e.g., `warden-db` for production or `warden-dev` for dev).
-
-    Then restore the backup:
-
-    ```bash
-    # Replace DATABASE_NAME with your actual database name (e.g., warden-db)
-    
-    # First, you may want to clear the existing database (optional, use with caution!)
-    # wrangler d1 execute DATABASE_NAME --remote --command "DELETE FROM ciphers; DELETE FROM folders; DELETE FROM users;"
-    
-    # Import the backup
-    wrangler d1 execute DATABASE_NAME --remote --file=backup.sql
-    ```
+    Note the `database_id` in the output. You will need it in step 6.
 
     > [!NOTE]
-    > The `--remote` flag is required to execute against your production D1 database. Without it, the command will run against the local development database. 
+    > The backup contains plain `CREATE TABLE` statements, so importing it into a database that already has the tables fails with `table users already exists`. Deleting the rows with `DELETE FROM` does not help, because the tables remain.
 
-    > ⚠️ **Troubleshooting: `no such table: main.users` error**
-    > 
-    > If you encounter this error when importing, it's because `wrangler d1 export` may output tables in an order that doesn't respect foreign key dependencies (e.g., `folders` table is created before `users` table, but `folders` has a foreign key referencing `users`).
-    > 
-    > **Solution:** Add `PRAGMA foreign_keys=OFF;` at the beginning of your backup.sql file to disable foreign key checks during import:
-    > 
-    > ```bash
-    > # Prepend the PRAGMA statement to your backup file
-    > echo -e "PRAGMA foreign_keys=OFF;\n$(cat backup.sql)" > backup.sql
-    > 
-    > # Then import as usual
-    > wrangler d1 execute DATABASE_NAME --remote --file=backup.sql
-    > ```
-    > 
-    > Alternatively, you can manually reorder the SQL statements in the backup file to ensure parent tables (`users`) are created before child tables (`folders`, `ciphers`).
+5. **Import the backup into the new database:**
+
+    ```bash
+    # Disable foreign key checks during the import
+    (echo "PRAGMA foreign_keys=OFF;"; cat backup.sql) > restore.sql
+
+    wrangler d1 execute NEW_DATABASE_NAME --remote --file=restore.sql
+    ```
+
+    Without the `PRAGMA` line, the import can fail with an error such as `no such table: main.folders`, because `wrangler d1 export` may output rows before the tables they reference.
+
+    > [!NOTE]
+    > The `--remote` flag is required to execute against a remote D1 database. Without it, the command will run against the local development database.
+
+    > [!IMPORTANT]
+    > Finish the import before you redeploy in the next step. Deploying against an empty database can create the tables first, and the import then fails with `table users already exists`.
+
+6. **Switch the Worker to the new database:**
+
+    Set `D1_DATABASE_ID` to the new database ID wherever you configured it for your [deployment method](deployment.md), then redeploy. For the `dev` environment, use `D1_DATABASE_ID_DEV` instead.
+
+    > [!IMPORTANT]
+    > **Update the backup target too.** The backup workflow reads the `D1_DATABASE_ID` (or `D1_DATABASE_ID_DEV`) secret in GitHub Actions. If you deploy in another way, such as Cloudflare Workers Builds, that secret is separate from your deployment setting. Until you update it, the workflow keeps backing up the old database.
+
+7. **Verify the restored data:**
+
+    Log in and check your vault. Keep the old database until you have confirmed that everything is there.
 
 ## D1 Time Travel (Point-in-Time Recovery)
 
